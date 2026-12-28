@@ -1,11 +1,8 @@
-
-name: Build SPARTA LINK APK
-
+name: Build SPARTA APP + SPARTA DEV
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -13,70 +10,91 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract project ZIP
+      - name: Extract SPARTA bundle
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
-          if [ -z "$ZIP_FILE" ]; then
-            echo "Project ZIP not found!"
-            exit 1
-          fi
-          mkdir -p /tmp/sparta-project
-          unzip -o "$ZIP_FILE" -d /tmp/sparta-project
-          cp -a /tmp/sparta-project/. .
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname 'SPARTA-ALL-IN-ONE.zip' | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then echo 'SPARTA-ALL-IN-ONE.zip not found in repository root'; exit 1; fi
+          mkdir -p work
+          unzip -q "$ZIP_FILE" -d work
 
-      - name: Set up Java 17
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            work/SPARTA-APP/package-lock.json
+            work/SPARTA-DEV/package-lock.json
+
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Fix Java and Kotlin targets
+      - name: Build SPARTA APP web + APK
+        working-directory: work/SPARTA-APP
         run: |
-          cat > app/build.gradle.kts <<'EOF'
-          plugins {
-              id("com.android.application")
-              id("org.jetbrains.kotlin.android")
-          }
+          npm ci --no-audit --no-fund
+          npm run build
+          npx cap add android
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
 
-          android {
-              namespace = "com.sparta.link"
-              compileSdk = 35
+      - name: Build SPARTA DEV web + APK
+        working-directory: work/SPARTA-DEV
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npx cap add android
+          npx cap sync android
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
 
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
+      - name: Prepare web assets and server patch ZIPs
+        run: |
+          mkdir -p web-assets/app web-assets/devapp server-patch/sparta-link
+          cp -a work/SPARTA-APP/dist/. web-assets/app/
+          cp -a work/SPARTA-DEV/dist/. web-assets/devapp/
+          cp work/SERVER-PATCH/sparta-link/server.js server-patch/sparta-link/server.js
+          cp work/SERVER-PATCH/README-AR.md server-patch/README-AR.md
+          (cd web-assets && zip -qr ../SPARTA-WEB-ASSETS.zip .)
+          (cd server-patch && zip -qr ../SPARTA-SERVER-PATCH.zip .)
 
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
-
-              defaultConfig {
-                  applicationId = "com.sparta.link"
-                  minSdk = 23
-                  targetSdk = 35
-                  versionCode = 1
-                  versionName = "1.0.0"
-              }
-          }
-          EOF
-
-      - name: Build APK
-        run: gradle --no-daemon assembleDebug
-
-      - name: Upload APK
+      - name: Upload SPARTA APP APK
         uses: actions/upload-artifact@v4
         with:
-          name: SPARTA-LINK-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: SPARTA-APP-APK
+          path: work/SPARTA-APP/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload SPARTA DEV APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPARTA-DEV-APK
+          path: work/SPARTA-DEV/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload SPARTA web assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPARTA-WEB-ASSETS
+          path: SPARTA-WEB-ASSETS.zip
+          if-no-files-found: error
+
+      - name: Upload SPARTA server patch
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPARTA-SERVER-PATCH
+          path: SPARTA-SERVER-PATCH.zip
           if-no-files-found: error
