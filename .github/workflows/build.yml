@@ -1,8 +1,10 @@
+
 name: Build SPARTA APP + SPARTA DEV
+
 on:
-  workflow_dispatch:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -10,25 +12,38 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Extract SPARTA bundle
+        shell: bash
         run: |
           ZIP_FILE=$(find . -maxdepth 1 -type f -iname 'SPARTA-ALL-IN-ONE.zip' | head -n 1)
-          if [ -z "$ZIP_FILE" ]; then echo 'SPARTA-ALL-IN-ONE.zip not found in repository root'; exit 1; fi
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "SPARTA-ALL-IN-ONE.zip not found!"
+            exit 1
+          fi
+
           mkdir -p work
           unzip -q "$ZIP_FILE" -d work
+
+          BUNDLE_ROOT="work/SPARTA-ALL-IN-ONE"
+
+          test -f "$BUNDLE_ROOT/SPARTA-APP/package.json"
+          test -f "$BUNDLE_ROOT/SPARTA-APP/package-lock.json"
+          test -f "$BUNDLE_ROOT/SPARTA-DEV/package.json"
+          test -f "$BUNDLE_ROOT/SPARTA-DEV/package-lock.json"
+          test -f "$BUNDLE_ROOT/SERVER-PATCH/sparta-link/server.js"
+
+          echo "BUNDLE_ROOT=$BUNDLE_ROOT" >> "$GITHUB_ENV"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: npm
-          cache-dependency-path: |
-            work/SPARTA-APP/package-lock.json
-            work/SPARTA-DEV/package-lock.json
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -40,7 +55,7 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Build SPARTA APP web + APK
-        working-directory: work/SPARTA-APP
+        working-directory: work/SPARTA-ALL-IN-ONE/SPARTA-APP
         run: |
           npm ci --no-audit --no-fund
           npm run build
@@ -51,7 +66,7 @@ jobs:
           ./gradlew --no-daemon assembleDebug
 
       - name: Build SPARTA DEV web + APK
-        working-directory: work/SPARTA-DEV
+        working-directory: work/SPARTA-ALL-IN-ONE/SPARTA-DEV
         run: |
           npm ci --no-audit --no-fund
           npm run build
@@ -62,12 +77,16 @@ jobs:
           ./gradlew --no-daemon assembleDebug
 
       - name: Prepare web assets and server patch ZIPs
+        shell: bash
         run: |
           mkdir -p web-assets/app web-assets/devapp server-patch/sparta-link
-          cp -a work/SPARTA-APP/dist/. web-assets/app/
-          cp -a work/SPARTA-DEV/dist/. web-assets/devapp/
-          cp work/SERVER-PATCH/sparta-link/server.js server-patch/sparta-link/server.js
-          cp work/SERVER-PATCH/README-AR.md server-patch/README-AR.md
+
+          cp -a "$BUNDLE_ROOT/SPARTA-APP/dist/." web-assets/app/
+          cp -a "$BUNDLE_ROOT/SPARTA-DEV/dist/." web-assets/devapp/
+
+          cp "$BUNDLE_ROOT/SERVER-PATCH/sparta-link/server.js" server-patch/sparta-link/server.js
+          cp "$BUNDLE_ROOT/SERVER-PATCH/README-AR.md" server-patch/README-AR.md
+
           (cd web-assets && zip -qr ../SPARTA-WEB-ASSETS.zip .)
           (cd server-patch && zip -qr ../SPARTA-SERVER-PATCH.zip .)
 
@@ -75,14 +94,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: SPARTA-APP-APK
-          path: work/SPARTA-APP/android/app/build/outputs/apk/debug/app-debug.apk
+          path: work/SPARTA-ALL-IN-ONE/SPARTA-APP/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
       - name: Upload SPARTA DEV APK
         uses: actions/upload-artifact@v4
         with:
           name: SPARTA-DEV-APK
-          path: work/SPARTA-DEV/android/app/build/outputs/apk/debug/app-debug.apk
+          path: work/SPARTA-ALL-IN-ONE/SPARTA-DEV/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
       - name: Upload SPARTA web assets
