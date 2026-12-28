@@ -73,13 +73,21 @@ jobs:
             exit 1
           fi
 
-          echo "Using SDK Manager: $SDKMANAGER"
+          echo "Using: $SDKMANAGER"
 
-          yes | bash "$SDKMANAGER" \
+          set +e
+          yes 2>/dev/null | "$SDKMANAGER" \
             --sdk_root="$ANDROID_HOME" --licenses
 
-          bash "$SDKMANAGER" \
-            --sdk_root="$ANDROID_HOME" \
+          SDK_STATUS=${PIPESTATUS[1]}
+          set -e
+
+          if [ "$SDK_STATUS" -ne 0 ]; then
+            echo "Android SDK license acceptance failed!"
+            exit "$SDK_STATUS"
+          fi
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
