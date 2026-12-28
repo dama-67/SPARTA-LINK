@@ -20,6 +20,8 @@ jobs:
       - name: Extract SPARTA bundle
         shell: bash
         run: |
+          set -e
+
           ZIP_FILE=$(find . -maxdepth 1 -type f -iname 'SPARTA-ALL-IN-ONE.zip' | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
@@ -56,28 +58,28 @@ jobs:
         run: |
           set -e
 
-          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_HOME
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
 
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
 
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)
 
-          if [ ! -f "$SDKMANAGER" ]; then
-            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
-          fi
-
-          if [ -z "$SDKMANAGER" ] || [ ! -f "$SDKMANAGER" ]; then
-            echo "Android SDK Manager not found"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Android SDK Manager not found!"
             exit 1
           fi
 
-          chmod +x "$SDKMANAGER"
+          echo "Using SDK Manager: $SDKMANAGER"
 
-          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses || true
+          yes | bash "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" --licenses
 
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+          bash "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
@@ -130,16 +132,14 @@ jobs:
           cp -a "$BUNDLE_ROOT/SPARTA-APP/dist/." web-assets/app/
           cp -a "$BUNDLE_ROOT/SPARTA-DEV/dist/." web-assets/devapp/
 
-          cp "$BUNDLE_ROOT/SERVER-PATCH/sparta-link/server.js" server-patch/sparta-link/server.js
-          cp "$BUNDLE_ROOT/SERVER-PATCH/README-AR.md" server-patch/README-AR.md
+          cp "$BUNDLE_ROOT/SERVER-PATCH/sparta-link/server.js" \
+            server-patch/sparta-link/server.js
 
-          cd web-assets
-          zip -qr ../SPARTA-WEB-ASSETS.zip .
-          cd ..
+          cp "$BUNDLE_ROOT/SERVER-PATCH/README-AR.md" \
+            server-patch/README-AR.md
 
-          cd server-patch
-          zip -qr ../SPARTA-SERVER-PATCH.zip .
-          cd ..
+          (cd web-assets && zip -qr ../SPARTA-WEB-ASSETS.zip .)
+          (cd server-patch && zip -qr ../SPARTA-SERVER-PATCH.zip .)
 
       - name: Upload SPARTA APP APK
         uses: actions/upload-artifact@v4
